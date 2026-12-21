@@ -1,10 +1,25 @@
-// Auth routes: /register and /login
+// Auth routes: /register, /verify-otp, /resend-otp, /login, /forgot-password, /reset-password, /me
 
 const express = require('express');
 const router = express.Router();
-const { register, login } = require('../controllers/authController');
+const {
+  register,
+  verifyOtp,
+  resendOtp,
+  login,
+  forgotPassword,
+  resetPassword,
+  getMe,
+} = require('../controllers/authController');
+const { protect } = require('../middleware/authMiddleware');
+const { verifyRecaptcha } = require('../middleware/recaptchaMiddleware');
 
-router.post('/register', register);
+router.post('/register', verifyRecaptcha, register);
+router.post('/verify-otp', verifyOtp);
+router.post('/resend-otp', verifyRecaptcha, resendOtp);
 router.post('/login', login);
+router.post('/forgot-password', verifyRecaptcha, forgotPassword);
+router.post('/reset-password', resetPassword);
+router.get('/me', protect, getMe);
 
 module.exports = router;
