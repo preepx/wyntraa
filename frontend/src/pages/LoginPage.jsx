@@ -1,3 +1,4 @@
+import { useGoogleLogin } from '@react-oauth/google';
 import { useRef, useState } from 'react';
 import { authApi } from '../api/authApi';
 import BrandPanel from '../components/BrandPanel';
@@ -16,8 +17,39 @@ export default function LoginPage({ onSwitchToSignUp, onAuthSuccess }) {
   const [recaptchaReset, setRecaptchaReset] = useState(0);
 
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
+
+  const triggerGoogleLogin = useGoogleLogin({
+    onSuccess: async (tokenResponse) => {
+      setError('');
+      setInfo('');
+      setGoogleLoading(true);
+      try {
+        const data = await authApi.googleLogin({ accessToken: tokenResponse.access_token });
+        onAuthSuccess(data.token, data.user);
+      } catch (err) {
+        setError(err.message);
+      } finally {
+        setGoogleLoading(false);
+      }
+    },
+    onError: () => {
+      setGoogleLoading(false);
+      setError('Google sign-in was cancelled or failed. Please try again.');
+    },
+  });
+
+  const handleGoogleClick = () => {
+    setError('');
+    setInfo('');
+    if (!import.meta.env.VITE_GOOGLE_CLIENT_ID) {
+      setError('Google Client ID is missing in frontend/.env');
+      return;
+    }
+    triggerGoogleLogin();
+  };
 
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
@@ -83,7 +115,7 @@ export default function LoginPage({ onSwitchToSignUp, onAuthSuccess }) {
     <div className="auth-card">
       <BrandPanel mode="login" />
 
-      <section className="form-panel">
+      <section className={`form-panel${view !== 'login' ? ' form-panel-top' : ''}`}>
         {view === 'login' && (
           <>
             <h1 className="form-title">Welcome Back! 👋</h1>
@@ -93,10 +125,8 @@ export default function LoginPage({ onSwitchToSignUp, onAuthSuccess }) {
               <button
                 type="button"
                 className="btn btn-google"
-                onClick={() => {
-                  setError('');
-                  setInfo('Google sign-in is not configured on the backend yet. Please log in with Email.');
-                }}
+                disabled={loading || googleLoading}
+                onClick={handleGoogleClick}
               >
                 <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
                   <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.8z" />
@@ -104,7 +134,7 @@ export default function LoginPage({ onSwitchToSignUp, onAuthSuccess }) {
                   <path fill="#FBBC05" d="M5.3 14.2c-.2-.7-.4-1.4-.4-2.2s.2-1.5.4-2.2V6.7H1.3C.5 8.3 0 10.1 0 12s.5 3.7 1.3 5.3l4-3.1z" />
                   <path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4C18 1.2 15.2 0 12 0 7.3 0 3.3 2.7 1.3 6.7l4 3.1c.9-2.9 3.6-5 6.7-5z" />
                 </svg>
-                <span>Continue with Google</span>
+                <span>{googleLoading ? 'Connecting to Google...' : 'Continue with Google'}</span>
               </button>
 
               <button

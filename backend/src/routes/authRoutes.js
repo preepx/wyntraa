@@ -1,4 +1,4 @@
-// Auth routes: /register, /verify-otp, /resend-otp, /login, /forgot-password, /reset-password, /me
+// Auth routes: /register, /verify-otp, /resend-otp, /login, /google, /forgot-password, /reset-password, /me
 
 const express = require('express');
 const router = express.Router();
@@ -7,6 +7,7 @@ const {
   verifyOtp,
   resendOtp,
   login,
+  googleLogin,
   forgotPassword,
   resetPassword,
   getMe,
@@ -18,6 +19,7 @@ router.post('/register', verifyRecaptcha, register);
 router.post('/verify-otp', verifyOtp);
 router.post('/resend-otp', verifyRecaptcha, resendOtp);
 router.post('/login', login);
+router.post('/google', googleLogin);
 router.post('/forgot-password', verifyRecaptcha, forgotPassword);
 router.post('/reset-password', resetPassword);
 router.get('/me', protect, getMe);

@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import PhoneInput, { isValidPhoneNumber } from 'react-phone-number-input';
+import 'react-phone-number-input/style.css';
 import { authApi } from '../api/authApi';
 import BrandPanel from '../components/BrandPanel';
 import PasswordInput from '../components/PasswordInput';
@@ -8,6 +10,7 @@ export default function SignUpPage({ onSwitchToLogin, onAuthSuccess }) {
   const [step, setStep] = useState('register'); // 'register' | 'verify'
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [agreed, setAgreed] = useState(false);
   const [otp, setOtp] = useState('');
@@ -23,6 +26,11 @@ export default function SignUpPage({ onSwitchToLogin, onAuthSuccess }) {
     setError('');
     setInfo('');
 
+    if (!phone || !isValidPhoneNumber(phone)) {
+      setError('Please enter a valid mobile number.');
+      return;
+    }
+
     if (!agreed) {
       setError('Please agree to the Terms & Conditions and Privacy Policy.');
       return;
@@ -30,8 +38,8 @@ export default function SignUpPage({ onSwitchToLogin, onAuthSuccess }) {
 
     setLoading(true);
     try {
-      const data = await authApi.register({ name, email, password, recaptchaToken });
-      setInfo(data.message || 'Account created. Enter the OTP printed in the server console.');
+      const data = await authApi.register({ name, email, phone, password, recaptchaToken });
+      setInfo(data.message || 'Account created. Enter the OTP sent to your email.');
       setStep('verify');
       setRecaptchaToken('');
       setRecaptchaReset((n) => n + 1);
@@ -120,6 +128,22 @@ export default function SignUpPage({ onSwitchToLogin, onAuthSuccess }) {
                 />
               </div>
 
+              <div className="field-group">
+                <label htmlFor="signup-phone" className="field-label">
+                  Mobile Number
+                </label>
+                <PhoneInput
+                  id="signup-phone"
+                  international
+                  defaultCountry="IN"
+                  countryCallingCodeEditable={false}
+                  placeholder="Enter mobile number"
+                  value={phone}
+                  onChange={(val) => setPhone(val || '')}
+                  className="phone-input-field"
+                />
+              </div>
+
               <PasswordInput
                 id="signup-password"
                 label="Password"
@@ -159,7 +183,7 @@ export default function SignUpPage({ onSwitchToLogin, onAuthSuccess }) {
           <>
             <h1 className="form-title">Verify Your Email</h1>
             <p className="form-subtitle">
-              Enter the 6-digit OTP generated for <strong>{email}</strong>
+              Enter the 6-digit OTP sent to <strong>{email}</strong>
             </p>
 
             {error && <div className="alert alert-error">{error}</div>}

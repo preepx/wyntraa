@@ -1,16 +1,15 @@
 import { useEffect, useState } from 'react';
 import { authApi } from './api/authApi';
-import LoginPage from './pages/LoginPage';
-import SignUpPage from './pages/SignUpPage';
+import AuthModal from './components/AuthModal';
+import HomePage from './pages/HomePage';
 import './App.css';
 
 const TOKEN_KEY = 'reusehub_token';
 
 export default function App() {
-  // Always start on the Login page by default
-  const [page, setPage] = useState('login'); // 'login' | 'signup'
   const [user, setUser] = useState(null);
-  const [checkingSession, setCheckingSession] = useState(() => Boolean(localStorage.getItem(TOKEN_KEY)));
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authMode, setAuthMode] = useState('login'); // 'login' | 'signup'
 
   useEffect(() => {
     const token = localStorage.getItem(TOKEN_KEY);
@@ -26,11 +25,6 @@ export default function App() {
       })
       .catch(() => {
         localStorage.removeItem(TOKEN_KEY);
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setCheckingSession(false);
-        }
       });
 
     return () => {
@@ -38,55 +32,38 @@ export default function App() {
     };
   }, []);
 
+  const handleOpenAuth = (mode) => {
+    setAuthMode(mode);
+    setAuthModalOpen(true);
+  };
+
   const handleAuthSuccess = (token, authenticatedUser) => {
     if (token) {
       localStorage.setItem(TOKEN_KEY, token);
     }
     setUser(authenticatedUser);
+    setAuthModalOpen(false);
   };
 
   const handleLogout = () => {
     localStorage.removeItem(TOKEN_KEY);
     setUser(null);
-    setPage('login');
   };
 
-  if (checkingSession) {
-    return (
-      <main className="page-shell">
-        <div className="session-card">Loading...</div>
-      </main>
-    );
-  }
-
-  if (user) {
-    return (
-      <main className="page-shell">
-        <section className="session-card">
-          <div className="session-badge">Verified Account</div>
-          <h1 className="form-title">Welcome, {user.name}!</h1>
-          <p className="form-subtitle">Signed in to ReUseHub as {user.email}</p>
-          <button type="button" className="btn btn-primary" onClick={handleLogout}>
-            Logout
-          </button>
-        </section>
-      </main>
-    );
-  }
-
   return (
-    <main className="page-shell">
-      {page === 'login' ? (
-        <LoginPage
-          onSwitchToSignUp={() => setPage('signup')}
-          onAuthSuccess={handleAuthSuccess}
-        />
-      ) : (
-        <SignUpPage
-          onSwitchToLogin={() => setPage('login')}
-          onAuthSuccess={handleAuthSuccess}
-        />
-      )}
-    </main>
+    <>
+      <HomePage
+        user={user}
+        onOpenAuth={handleOpenAuth}
+        onLogout={handleLogout}
+      />
+      <AuthModal
+        isOpen={authModalOpen}
+        mode={authMode}
+        onChangeMode={setAuthMode}
+        onClose={() => setAuthModalOpen(false)}
+        onAuthSuccess={handleAuthSuccess}
+      />
+    </>
   );
 }

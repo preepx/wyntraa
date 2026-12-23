@@ -24,6 +24,7 @@ export const authApi = {
   verifyOtp: (payload) => request('/verify-otp', { method: 'POST', body: payload }),
   resendOtp: (payload) => request('/resend-otp', { method: 'POST', body: payload }),
   login: (payload) => request('/login', { method: 'POST', body: payload }),
+  googleLogin: (payload) => request('/google', { method: 'POST', body: payload }),
   forgotPassword: (payload) => request('/forgot-password', { method: 'POST', body: payload }),
   resetPassword: (payload) => request('/reset-password', { method: 'POST', body: payload }),
   getMe: (token) => request('/me', { method: 'GET', token }),

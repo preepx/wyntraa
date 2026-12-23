@@ -77,7 +77,10 @@ export default function RecaptchaBox({ onTokenChange, resetSignal = 0 }) {
 
   return (
     <div className="recaptcha-wrap">
-      <div ref={containerRef} />
+      <div className="recaptcha-scaler">
+        <div ref={containerRef} />
+      </div>
+      <span className="recaptcha-hint">Verification required</span>
     </div>
   );
 }

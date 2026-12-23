@@ -3,9 +3,13 @@
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const { OAuth2Client } = require('google-auth-library');
 const User = require('../models/User');
 
+const googleOAuthClient = new OAuth2Client();
+
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PHONE_REGEX = /^\+[1-9]\d{6,14}$/;
 
 const getOtpExpiryMinutes = () => {
   const parsed = Number(process.env.OTP_EXPIRY_MINUTES);
@@ -32,6 +36,9 @@ const formatUser = (user) => ({
   id: user._id,
   name: user.name,
   email: user.email,
+  phone: user.phone || null,
+  avatar: user.avatar || null,
+  authProvider: user.authProvider || 'local',
   isVerified: user.isVerified,
 });
 
@@ -76,15 +83,24 @@ const validateUserOtp = (
 
 const register = async (req, res) => {
   try {
-    const { name, email, password } = req.body || {};
+    const { name, email, phone, password } = req.body || {};
 
-    if (!name || !email || !password) {
-      return res.status(400).json({ message: 'Name, email, and password are required' });
+    if (!name || !email || !phone || !password) {
+      return res
+        .status(400)
+        .json({ message: 'Name, email, mobile number, and password are required' });
     }
 
     const normalizedEmail = String(email).trim().toLowerCase();
     if (!EMAIL_REGEX.test(normalizedEmail)) {
       return res.status(400).json({ message: 'Please provide a valid email address' });
+    }
+
+    const normalizedPhone = String(phone).trim();
+    if (!PHONE_REGEX.test(normalizedPhone)) {
+      return res
+        .status(400)
+        .json({ message: 'Please provide a valid mobile number with country code' });
     }
 
     if (String(password).length < 6) {
@@ -96,18 +112,32 @@ const register = async (req, res) => {
       return res.status(409).json({ message: 'An account with this email already exists' });
     }
 
+    const existingPhoneUser = await User.findOne({ phone: normalizedPhone });
+    if (existingPhoneUser && existingPhoneUser.email !== normalizedEmail) {
+      if (existingPhoneUser.isVerified) {
+        return res
+          .status(409)
+          .json({ message: 'An account with this mobile number already exists' });
+      }
+      // Clear stale phone on abandoned unverified record so the new user can claim it
+      existingPhoneUser.phone = undefined;
+      await existingPhoneUser.save();
+    }
+
     const hashedPassword = await bcrypt.hash(String(password), 10);
 
     let user;
     if (existingUser) {
       // Allow re-registration to refresh details & OTP when account is not yet verified
       existingUser.name = String(name).trim();
+      existingUser.phone = normalizedPhone;
       existingUser.password = hashedPassword;
       user = existingUser;
     } else {
       user = new User({
         name: String(name).trim(),
         email: normalizedEmail,
+        phone: normalizedPhone,
         password: hashedPassword,
         isVerified: false,
       });
@@ -211,6 +241,12 @@ const login = async (req, res) => {
 
     if (!user) {
       return res.status(401).json({ message: 'Invalid email or password' });
+    }
+
+    if (!user.password) {
+      return res.status(400).json({
+        message: 'This account uses Google Sign-In. Please click Continue with Google.',
+      });
     }
 
     const isPasswordMatch = await bcrypt.compare(String(password), user.password);
@@ -326,6 +362,137 @@ const resetPassword = async (req, res) => {
   }
 };
 
+const verifyGoogleCredentials = async ({ idToken, accessToken }) => {
+  const googleClientId = process.env.GOOGLE_CLIENT_ID;
+  if (!googleClientId) {
+    const err = new Error('Server configuration error: GOOGLE_CLIENT_ID missing');
+    err.statusCode = 500;
+    throw err;
+  }
+
+  if (idToken) {
+    const ticket = await googleOAuthClient.verifyIdToken({
+      idToken,
+      audience: googleClientId,
+    });
+    const payload = ticket.getPayload();
+    if (!payload || !payload.email || !payload.email_verified) {
+      const err = new Error('Google account email is not verified');
+      err.statusCode = 401;
+      throw err;
+    }
+    return {
+      sub: payload.sub,
+      email: payload.email,
+      name: payload.name,
+      picture: payload.picture,
+    };
+  }
+
+  if (accessToken) {
+    const tokenInfoRes = await fetch(
+      `https://www.googleapis.com/oauth2/v3/tokeninfo?access_token=${encodeURIComponent(
+        accessToken
+      )}`,
+      { signal: AbortSignal.timeout(5000) }
+    );
+    if (!tokenInfoRes.ok) {
+      const err = new Error('Invalid or expired Google access token');
+      err.statusCode = 401;
+      throw err;
+    }
+    const tokenInfo = await tokenInfoRes.json();
+    const audienceMatches =
+      tokenInfo.aud === googleClientId || tokenInfo.azp === googleClientId;
+    if (!audienceMatches) {
+      const err = new Error('Google token does not match this application');
+      err.statusCode = 401;
+      throw err;
+    }
+
+    const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!userInfoRes.ok) {
+      const err = new Error('Failed to fetch Google user profile');
+      err.statusCode = 401;
+      throw err;
+    }
+    const profile = await userInfoRes.json();
+    if (!profile || !profile.email || !profile.email_verified) {
+      const err = new Error('Google account email is not verified');
+      err.statusCode = 401;
+      throw err;
+    }
+    return {
+      sub: profile.sub,
+      email: profile.email,
+      name: profile.name,
+      picture: profile.picture,
+    };
+  }
+
+  const err = new Error('Google token is required');
+  err.statusCode = 400;
+  throw err;
+};
+
+const googleLogin = async (req, res) => {
+  try {
+    const { idToken, accessToken } = req.body || {};
+    const profile = await verifyGoogleCredentials({ idToken, accessToken });
+
+    const normalizedEmail = String(profile.email).trim().toLowerCase();
+    let user = await User.findOne({
+      $or: [{ googleId: profile.sub }, { email: normalizedEmail }],
+    });
+
+    if (user) {
+      let dirty = false;
+      if (!user.googleId) {
+        user.googleId = profile.sub;
+        dirty = true;
+      }
+      if (!user.isVerified) {
+        user.isVerified = true;
+        user.otpHash = undefined;
+        user.otpExpires = undefined;
+        dirty = true;
+      }
+      if (!user.avatar && profile.picture) {
+        user.avatar = profile.picture;
+        dirty = true;
+      }
+      if (dirty) {
+        await user.save();
+      }
+    } else {
+      user = new User({
+        name: (profile.name || normalizedEmail.split('@')[0]).trim(),
+        email: normalizedEmail,
+        googleId: profile.sub,
+        authProvider: 'google',
+        avatar: profile.picture || undefined,
+        isVerified: true,
+      });
+      await user.save();
+    }
+
+    const token = signToken(user._id);
+
+    return res.status(200).json({
+      message: 'Google login successful',
+      token,
+      user: formatUser(user),
+    });
+  } catch (err) {
+    console.error('Google login error:', err);
+    const status = err.statusCode || 401;
+    return res.status(status).json({ message: err.message || 'Google authentication failed' });
+  }
+};
+
 const getMe = async (req, res) => {
   return res.status(200).json({ user: formatUser(req.user) });
 };
@@ -335,6 +502,7 @@ module.exports = {
   verifyOtp,
   resendOtp,
   login,
+  googleLogin,
   forgotPassword,
   resetPassword,
   getMe,
